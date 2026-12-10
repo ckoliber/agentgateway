@@ -53,6 +53,8 @@ type NavItemConfig = {
 	standalone?: boolean;
 };
 
+const keysNav: NavItemConfig = { to: '/llm/keys', label: 'Virtual API Keys', icon: KeyRound };
+
 const projectLinks = [
 	{
 		label: 'GitHub',
@@ -80,13 +82,21 @@ export function Shell() {
 	const sections = runtime.data?.config;
 	const { theme, toggleTheme } = useTheme();
 	useEffect(preloadEditors, []);
-	const navGroups = navigationGroups({
-		hasLlm: !dumpMode && (sections?.llm ?? true),
-		hasMcp: !dumpMode && (sections?.mcp ?? true),
-		hasTraffic: dumpMode || (sections?.traffic ?? true),
-		hasBinds: dumpMode || (sections?.binds ?? false),
-		dumpMode
-	});
+	const selfService = Boolean(runtime.data?.user?.selfService);
+	useEffect(() => {
+		if (selfService && router.location.pathname !== keysNav.to) {
+			navigate({ to: keysNav.to, replace: true });
+		}
+	}, [selfService, router.location.pathname, navigate]);
+	const navGroups = selfService
+		? [{ title: 'LLM', items: [keysNav] }]
+		: navigationGroups({
+				hasLlm: !dumpMode && (sections?.llm ?? true),
+				hasMcp: !dumpMode && (sections?.mcp ?? true),
+				hasTraffic: dumpMode || (sections?.traffic ?? true),
+				hasBinds: dumpMode || (sections?.binds ?? false),
+				dumpMode
+			});
 	const nav = navGroups.flatMap(group => group.items);
 	const matchedNav = nav
 		.filter(item => navItemActive(item, router.location.pathname))
@@ -296,7 +306,7 @@ function navigationGroups(options: {
 							groupStart: true
 						},
 						{ to: '/llm/guardrails', label: 'Guardrails', icon: Shield },
-						{ to: '/llm/keys', label: 'Virtual API Keys', icon: KeyRound },
+						keysNav,
 						{ to: '/llm/costs', label: 'Costs', icon: Coins },
 
 						{

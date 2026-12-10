@@ -7551,6 +7551,17 @@
 |`ui.policies.csrf`|object|Handle CSRF protection by validating request origins against configured allowed origins.|
 |`ui.policies.csrf.additionalOrigins`|[]string|Additional trusted origins allowed to send state-changing requests.|
 |`ui.basePath`|string|basePath is the prefix a reverse proxy in front of the gateway strips before forwarding (e.g. `/agentgateway`).<br>It is added to UI links, assets and login redirects.|
+|`ui.selfService`|[]object|selfService limits callers matching an entry to managing their own API keys. The first match applies.|
+|`ui.selfService[].condition`|string|CEL expression selecting the callers this entry applies to.|
+|`ui.selfService[].allowedModels`|[]string|Model patterns set on API keys these callers create. Omitted means no constraint.|
+|`ui.selfService[].budgets`|[]object|Budgets set on API keys these callers create.|
+|`ui.selfService[].budgets[].name`|string|Stable name for this budget within its owning API key.|
+|`ui.selfService[].budgets[].limit`|object|Maximum usage allowed during the window.|
+|`ui.selfService[].budgets[].limit.unit`|enum|Possible values: `USD`, `Tokens`.|
+|`ui.selfService[].budgets[].limit.amount`|number||
+|`ui.selfService[].budgets[].window`|object|Rolling window over which usage will be accumulated. If unset, usage accumulates for the<br>lifetime of the budget and is never reset.|
+|`ui.selfService[].budgets[].window.rolling`|string|Duration of the fixed usage window, for example `1h`, `24h`, or `30d`.<br>Windows are aligned to the Unix epoch rather than starting with the first request: `1h`<br>follows UTC clock hours, `24h` starts at midnight UTC, and `30d` uses consecutive 30-day<br>periods rather than calendar months.|
+|`ui.selfService[].budgets[].onBudgetExceeded`|enum|Action taken when the budget is exceeded.<br>Possible values: `Audit`, `Block`.|
 
 ## Shared types
 

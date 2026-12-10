@@ -25,7 +25,7 @@ use crate::config_store::{
 	ConfigResourceUpsertRequest, ConfigResourcesResponse, PreparedResource,
 };
 use crate::llm::catalog::ModelCatalog;
-use crate::{Config, ConfigSource, ConfigStoreMode, yaml};
+use crate::{Config, ConfigSource, ConfigStoreMode, apply, schema_de, yaml};
 
 mod runtime_endpoints;
 
@@ -151,12 +151,54 @@ pub fn router(
 		.with_state(app)
 }
 
+/// Limits UI callers matching `condition` to managing their own API keys.
+#[apply(schema_de!)]
+pub struct SelfService {
+	/// CEL expression selecting the callers this entry applies to.
+	condition: Arc<cel::Expression>,
+	/// Model patterns set on API keys these callers create. Omitted means no constraint.
+	#[serde(default)]
+	allowed_models: Option<Vec<String>>,
+	/// Budgets set on API keys these callers create.
+	#[serde(default)]
+	budgets: Vec<crate::http::budget::Budget>,
+}
+
+#[derive(Clone)]
+pub(crate) struct UiSelfService(pub Arc<[SelfService]>);
+
 #[derive(Clone, Default)]
 struct AuthorizationContext {
 	user: Option<String>,
+	self_service: Option<SelfService>,
+}
+
+fn api_key_owner(value: &Value) -> Option<&str> {
+	value
+		.pointer("/metadata/agentgateway.dev~1owner")
+		.and_then(Value::as_str)
+		.filter(|owner| !owner.is_empty())
+}
+
+fn self_service_allows(method: &axum::http::Method, path: &str) -> bool {
+	let method = method.as_str();
+	if path == "/api/config/resources/llm.apiKey" {
+		return matches!(method, "GET" | "PUT");
+	}
+	if let Some(id) = path.strip_prefix("/api/config/resources/llm.apiKey/") {
+		return !id.is_empty() && !id.contains('/') && matches!(method, "PUT" | "DELETE");
+	}
+	matches!(path, "/api/runtime" | "/api/budgets/status") && method == "GET"
+		|| path.starts_with("/api/auth/")
+		|| !path.starts_with("/api/") && path != "/cel"
 }
 
 impl AuthorizationContext {
+	fn can_read(&self, kind: ConfigResourceKind, value: &Value) -> bool {
+		self.self_service.is_none()
+			|| kind == ConfigResourceKind::LlmApiKey && api_key_owner(value) == self.user.as_deref()
+	}
+
 	/// Prepares ownership metadata before a management resource write is persisted.
 	fn authorize_write(
 		&self,
@@ -164,12 +206,42 @@ impl AuthorizationContext {
 		_old_id: &str,
 		old: Option<&Value>,
 	) -> Result<(), ErrorResponse> {
+		if let Some(template) = &self.self_service {
+			if !old.is_none_or(|old| self.can_read(prepared.kind, old))
+				|| prepared.kind != ConfigResourceKind::LlmApiKey
+			{
+				return Err(ErrorResponse::Status(
+					StatusCode::FORBIDDEN,
+					"self-service callers may only manage their own API keys".into(),
+				));
+			}
+			let limits = match old {
+				Some(old) => [
+					old.get("allowedModels").cloned(),
+					old.get("budgets").cloned(),
+				],
+				None => [
+					template
+						.allowed_models
+						.as_ref()
+						.map(|models| models.clone().into()),
+					Some(
+						serde_json::to_value(&template.budgets).map_err(|e| ErrorResponse::Anyhow(e.into()))?,
+					),
+				],
+			};
+			if let Some(value) = prepared.value.as_object_mut() {
+				for (field, limit) in ["allowedModels", "budgets"].into_iter().zip(limits) {
+					match limit {
+						Some(limit) => value.insert(field.into(), limit),
+						None => value.remove(field),
+					};
+				}
+			}
+		}
 		if prepared.kind == ConfigResourceKind::LlmApiKey {
 			let owner = match old {
-				Some(old) => old
-					.pointer("/metadata/agentgateway.dev~1owner")
-					.and_then(Value::as_str)
-					.filter(|owner| !owner.is_empty()),
+				Some(old) => api_key_owner(old),
 				None => self.user.as_deref(),
 			};
 			if let Some(owner) = owner {
@@ -202,8 +274,28 @@ async fn authorize_route(
 			cel::Value::String(value) if !value.is_empty() => Some(value.to_string()),
 			_ => None,
 		});
+	let self_service = request
+		.extensions()
+		.get::<UiSelfService>()
+		.and_then(|entries| {
+			entries
+				.0
+				.iter()
+				.find(|entry| executor.eval_bool(&entry.condition))
+				.cloned()
+		});
+	if self_service.is_some()
+		&& (user.is_none() || !self_service_allows(request.method(), request.uri().path()))
+	{
+		return Err(ErrorResponse::Status(
+			StatusCode::FORBIDDEN,
+			"not available to self-service callers".into(),
+		));
+	}
 	let (mut parts, body) = request.into_parts();
-	parts.extensions.insert(AuthorizationContext { user });
+	parts
+		.extensions
+		.insert(AuthorizationContext { user, self_service });
 	Ok(
 		next
 			.run(axum::extract::Request::from_parts(
@@ -257,6 +349,7 @@ pub(crate) struct RuntimeUser {
 	pub name: Option<String>,
 	pub email: Option<String>,
 	pub can_logout: bool,
+	pub self_service: bool,
 }
 
 #[derive(Serialize)]
@@ -420,6 +513,10 @@ async fn get_runtime(State(app): State<App>, req: axum::extract::Request) -> imp
 			name: name.or(username),
 			email,
 			can_logout: session.is_some_and(|session| session.can_logout),
+			self_service: req
+				.extensions()
+				.get::<AuthorizationContext>()
+				.is_some_and(|auth| auth.self_service.is_some()),
 		}
 	});
 	let config = effective_config(&app).await.ok().map(|config| {
@@ -706,10 +803,15 @@ async fn list_config_resources(
 
 async fn list_config_resources_by_kind(
 	State(app): State<App>,
+	Extension(auth): Extension<AuthorizationContext>,
 	Path(kind): Path<String>,
 ) -> Result<Json<UiConfigResourcesResponse>, ErrorResponse> {
 	let kind = parse_api_kind(&kind)?;
-	list_resources(&app, Some(kind)).await.map(Json)
+	let mut response = list_resources(&app, Some(kind)).await?;
+	response
+		.resources
+		.retain(|resource| auth.can_read(kind, &resource.value));
+	Ok(Json(response))
 }
 
 async fn list_resources(
@@ -1097,20 +1199,29 @@ fn remove_file_owned_settings(
 
 async fn delete_config_resource(
 	State(app): State<App>,
+	Extension(auth): Extension<AuthorizationContext>,
 	Path((kind, id)): Path<(String, String)>,
 	headers: HeaderMap,
 ) -> Result<Json<Value>, ErrorResponse> {
 	app.ensure_writable()?;
 	let kind = parse_api_kind(&kind)?;
 	let if_match = parse_if_match(&headers)?;
+	let not_found = || {
+		resource_api_error(ConfigResourceError::NotFound(format!(
+			"config resource not found: {kind}/{id}"
+		)))
+	};
 	if app.state.storage.mode == ConfigStoreMode::File {
 		let mut config = read_file_config(&app).await?;
+		if !crate::config_store::file_config_resource(&config, kind, &id)
+			.is_none_or(|old| auth.can_read(kind, old))
+		{
+			return Err(not_found());
+		}
 		if !crate::config_store::delete_file_config_resource(&mut config, kind, &id)
 			.map_err(resource_api_error)?
 		{
-			return Err(resource_api_error(ConfigResourceError::NotFound(format!(
-				"config resource not found: {kind}/{id}"
-			))));
+			return Err(not_found());
 		}
 		persist_file_config(&app, &config).await?;
 		return Ok(Json(
@@ -1125,10 +1236,9 @@ async fn delete_config_resource(
 			.resources
 			.iter()
 			.find(|resource| resource.kind == kind && resource.id == id)
+			.filter(|resource| auth.can_read(kind, &resource.value))
 		else {
-			return Err(resource_api_error(ConfigResourceError::NotFound(format!(
-				"config resource not found: {kind}/{id}"
-			))));
+			return Err(not_found());
 		};
 		ensure_revision(if_match, kind, &id, Some(old))?;
 		let candidate = crate::config_store::apply_delete(snapshot.resources, kind, &id);
@@ -1326,14 +1436,33 @@ struct BudgetStatusQuery {
 
 async fn budget_status(
 	State(app): State<App>,
+	Extension(auth): Extension<AuthorizationContext>,
 	Query(query): Query<BudgetStatusQuery>,
 ) -> Result<Json<crate::http::budget::BudgetStatusResponse>, ErrorResponse> {
-	Ok(Json(
-		app
-			.state
-			.budget_policy
-			.status(query.api_key_name.as_deref())?,
-	))
+	let mut status = app
+		.state
+		.budget_policy
+		.status(query.api_key_name.as_deref())?;
+	if auth.self_service.is_some() {
+		let keys = list_resources(&app, Some(ConfigResourceKind::LlmApiKey)).await?;
+		let (mut own, mut other) = (
+			std::collections::HashSet::new(),
+			std::collections::HashSet::new(),
+		);
+		for key in &keys.resources {
+			if let Some(name) = key.value.pointer("/metadata/name").and_then(Value::as_str) {
+				if auth.can_read(ConfigResourceKind::LlmApiKey, &key.value) {
+					own.insert(name);
+				} else {
+					other.insert(name);
+				}
+			}
+		}
+		status.budgets.retain(|budget| {
+			own.contains(budget.api_key_name.as_str()) && !other.contains(budget.api_key_name.as_str())
+		});
+	}
+	Ok(Json(status))
 }
 
 #[derive(serde::Deserialize)]
@@ -1497,6 +1626,77 @@ mod tests {
 
 	fn status_of(err: ErrorResponse) -> StatusCode {
 		err.into_response().status()
+	}
+
+	#[test]
+	fn self_service_callers_only_manage_their_own_keys() {
+		let template: SelfService = serde_json::from_value(serde_json::json!({
+			"condition": "true",
+			"allowedModels": ["small/*"],
+			"budgets": [{
+				"name": "daily",
+				"limit": {"unit": "Tokens", "amount": 1000},
+				"window": {"rolling": "24h"},
+				"onBudgetExceeded": "Block"
+			}]
+		}))
+		.unwrap();
+		let auth = AuthorizationContext {
+			user: Some("alice".into()),
+			self_service: Some(template),
+		};
+		let key = |value| PreparedResource {
+			kind: ConfigResourceKind::LlmApiKey,
+			id: "k".into(),
+			value,
+		};
+
+		let mut created = key(serde_json::json!({"metadata": {"name": "k"}, "allowedModels": ["*"]}));
+		auth.authorize_write(&mut created, "k", None).unwrap();
+		assert_eq!(created.value["metadata"]["agentgateway.dev/owner"], "alice");
+		assert_eq!(
+			created.value["allowedModels"],
+			serde_json::json!(["small/*"])
+		);
+		assert_eq!(created.value["budgets"][0]["limit"]["amount"], 1000);
+
+		let mut updated = key(serde_json::json!({"metadata": {"name": "k2"}, "budgets": []}));
+		auth
+			.authorize_write(&mut updated, "k", Some(&created.value))
+			.unwrap();
+		assert_eq!(updated.value["budgets"], created.value["budgets"]);
+
+		let other = serde_json::json!({"metadata": {"agentgateway.dev/owner": "bob"}});
+		assert!(!auth.can_read(ConfigResourceKind::LlmApiKey, &other));
+		assert!(
+			auth
+				.authorize_write(&mut key(other.clone()), "k", Some(&other))
+				.is_err()
+		);
+		let mut policy = PreparedResource {
+			kind: ConfigResourceKind::LlmPolicy,
+			id: "apiKey".into(),
+			value: serde_json::json!({}),
+		};
+		assert!(auth.authorize_write(&mut policy, "apiKey", None).is_err());
+
+		use axum::http::Method;
+		assert!(self_service_allows(
+			&Method::GET,
+			"/api/config/resources/llm.apiKey"
+		));
+		assert!(self_service_allows(
+			&Method::DELETE,
+			"/api/config/resources/llm.apiKey/k"
+		));
+		assert!(self_service_allows(&Method::GET, "/api/budgets/status"));
+		assert!(self_service_allows(&Method::GET, "/ui/llm/keys"));
+		assert!(!self_service_allows(&Method::GET, "/api/config"));
+		assert!(!self_service_allows(
+			&Method::PUT,
+			"/api/config/resources/llm.policy"
+		));
+		assert!(!self_service_allows(&Method::POST, "/cel"));
 	}
 
 	#[test]
@@ -2102,6 +2302,7 @@ mod tests {
 						"canLogout": can_logout,
 						"name": if jwt { Some("Display Name") } else { None },
 						"email": if jwt { Some("user@example.com") } else { None },
+						"selfService": false,
 					})
 				})
 				.unwrap_or(Value::Null);

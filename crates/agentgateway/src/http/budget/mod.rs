@@ -12,7 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::cel::LLMContext;
 use crate::proxy::ProxyError;
-use crate::{apply, schema_de, serde_dur};
+use crate::{apply, schema, serde_dur};
 
 mod database;
 mod status;
@@ -125,7 +125,7 @@ struct BudgetDefinition {
 /// Usage is charged after an LLM response when the provider reports the tokens or cost required by
 /// the configured unit. Requests with unavailable usage are logged but cannot be charged or blocked
 /// retroactively.
-#[apply(schema_de!)]
+#[apply(schema!)]
 pub struct Budget {
 	/// Stable name for this budget within its owning API key.
 	pub name: String,
@@ -133,13 +133,13 @@ pub struct Budget {
 	pub limit: BudgetLimit,
 	/// Rolling window over which usage will be accumulated. If unset, usage accumulates for the
 	/// lifetime of the budget and is never reset.
-	#[serde(default)]
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub window: Option<BudgetWindow>,
 	/// Action taken when the budget is exceeded.
 	pub on_budget_exceeded: BudgetExceededAction,
 }
 
-#[apply(schema_de!)]
+#[apply(schema!)]
 pub struct BudgetLimit {
 	pub unit: BudgetLimitUnit,
 	pub amount: BudgetAmount,
@@ -198,7 +198,7 @@ impl schemars::JsonSchema for BudgetAmount {
 	}
 }
 
-#[apply(schema_de!)]
+#[apply(schema!)]
 #[derive(Copy, Eq, PartialEq, Hash)]
 pub enum BudgetLimitUnit {
 	#[serde(rename = "USD")]
@@ -224,7 +224,7 @@ impl BudgetLimitUnit {
 	}
 }
 
-#[apply(schema_de!)]
+#[apply(schema!)]
 pub struct BudgetWindow {
 	/// Duration of the fixed usage window, for example `1h`, `24h`, or `30d`.
 	/// Windows are aligned to the Unix epoch rather than starting with the first request: `1h`
@@ -235,7 +235,7 @@ pub struct BudgetWindow {
 	pub rolling: Duration,
 }
 
-#[apply(schema_de!)]
+#[apply(schema!)]
 #[derive(Copy)]
 pub enum BudgetExceededAction {
 	#[serde(rename = "Audit")]

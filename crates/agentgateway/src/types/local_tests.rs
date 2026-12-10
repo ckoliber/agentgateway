@@ -1421,7 +1421,7 @@ ui:
 	));
 	assert!(normalized.backends.iter().any(|backend| matches!(
 		&backend.backend,
-		Backend::Internal(_, crate::types::local::InternalBackend::Ui { base_path }) if base_path == "/team/agw"
+		Backend::Internal(_, crate::types::local::InternalBackend::Ui { base_path, .. }) if base_path == "/team/agw"
 	)));
 	let oidc = ui_route
 		.inline_policies

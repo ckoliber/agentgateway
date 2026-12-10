@@ -677,6 +677,9 @@ pub struct LocalUIConfig {
 	/// It is added to UI links, assets and login redirects.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	base_path: Option<String>,
+	/// selfService limits callers matching an entry to managing their own API keys. The first match applies.
+	#[serde(default)]
+	self_service: Vec<crate::ui::SelfService>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -1630,7 +1633,11 @@ pub enum InternalBackend {
 	/// Forward to the built-in UI, which is served under `base_path`. Set from `ui.basePath`.
 	#[serde(skip_deserializing, rename_all = "camelCase")]
 	#[cfg_attr(feature = "schema", schemars(skip))]
-	Ui { base_path: Strng },
+	Ui {
+		base_path: Strng,
+		#[serde(skip)]
+		self_service: Arc<[crate::ui::SelfService]>,
+	},
 	/// Rewrite all requests to this admin API path, preserving the original query string.
 	#[serde(untagged)]
 	Path(Strng),
@@ -4581,11 +4588,12 @@ async fn convert_attached_ui(
 		bail!("ui.policies cannot contain backend policies");
 	}
 	let backend_key = strng::new("ui");
-	let internal = if base_path.is_empty() {
+	let internal = if base_path.is_empty() && ui_config.self_service.is_empty() {
 		InternalBackend::Forward
 	} else {
 		InternalBackend::Ui {
 			base_path: base_path.clone(),
+			self_service: ui_config.self_service.into(),
 		}
 	};
 	let backends = LocalBackend::Internal(internal)

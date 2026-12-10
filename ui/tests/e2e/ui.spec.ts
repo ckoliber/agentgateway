@@ -1644,6 +1644,34 @@ test('warns that API key budgets require the primary database', async ({ page })
 	await expect(warning).toContainText('API key budgets require config.database to be configured.');
 });
 
+test('self-service users only manage their own keys', async ({ page }) => {
+	await mockGateway(page);
+	await page.route('**/api/runtime', route =>
+		route.fulfill({
+			json: {
+				build: {},
+				ui: { gatewayMode: 'standalone', configStoreMode: 'file' },
+				user: {
+					subject: 'user-1',
+					name: 'Alex Rivera',
+					email: null,
+					canLogout: true,
+					selfService: true
+				}
+			}
+		})
+	);
+	await page.goto('/');
+
+	await expect(page).toHaveURL(/\/llm\/keys$/);
+	await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link')).toHaveText([
+		'Virtual API Keys'
+	]);
+	await page.getByRole('button', { name: 'Edit key' }).click();
+	await expect(page.getByRole('button', { name: /^Budgets/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /^Model access/ })).toHaveCount(0);
+});
+
 test('clearing a budget rolling window saves a budget that never resets', async ({ page }) => {
 	const gateway = await mockGateway(page);
 	await page.goto('/llm/keys');

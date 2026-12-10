@@ -7781,7 +7781,8 @@
               "type": "array",
               "items": {
                 "$ref": "#/$defs/Budget"
-              }
+              },
+              "default": []
             }
           },
           "additionalProperties": false,
@@ -7815,7 +7816,8 @@
               "type": "array",
               "items": {
                 "$ref": "#/$defs/Budget"
-              }
+              },
+              "default": []
             }
           },
           "additionalProperties": false,
@@ -14791,6 +14793,13 @@
             "string",
             "null"
           ]
+        },
+        "selfService": {
+          "description": "selfService limits callers matching an entry to managing their own API keys. The first match applies.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SelfService"
+          }
         }
       },
       "additionalProperties": false
@@ -14891,6 +14900,39 @@
         }
       },
       "additionalProperties": false
+    },
+    "SelfService": {
+      "description": "Limits UI callers matching `condition` to managing their own API keys.",
+      "type": "object",
+      "properties": {
+        "condition": {
+          "description": "CEL expression selecting the callers this entry applies to.",
+          "$ref": "#/$defs/Expression"
+        },
+        "allowedModels": {
+          "description": "Model patterns set on API keys these callers create. Omitted means no constraint.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "budgets": {
+          "description": "Budgets set on API keys these callers create.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Budget"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "condition"
+      ]
     },
     "modelCatalog": {
       "type": "object",

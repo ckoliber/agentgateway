@@ -8,6 +8,8 @@ export interface RuntimeUser {
 	email: string | null;
 	/** True only for a validated browser session with logout available. */
 	canLogout: boolean;
+	/** True when the caller matched ui.selfService and may only manage its own API keys. */
+	selfService: boolean;
 }
 
 export interface RuntimeInfo {

@@ -424,6 +424,7 @@ export function KeysPage() {
 					databaseBacked={
 						hybrid && (!activeEditing.previousKey || Boolean(databaseKeyId(activeEditing.key)))
 					}
+					selfService={Boolean(runtime.data?.user?.selfService)}
 					saving={saving}
 					saveError={saveError}
 					onCancel={closeKeyDrawer}
@@ -680,6 +681,7 @@ function KeyEditor(props: {
 	databaseConfigured: boolean;
 	modelSuggestions: string[];
 	databaseBacked: boolean;
+	selfService: boolean;
 	saving: boolean;
 	saveError?: string | null;
 	onCancel: () => void;
@@ -966,91 +968,96 @@ function KeyEditor(props: {
 					</small>
 				</Checkbox>
 			) : null}
-			<CollapsiblePolicySection
-				icon={<CircleDollarSign size={17} />}
-				title="Budgets"
-				description="Cap how much this key can spend or consume, per rolling window or in total."
-				summary={
-					submitted && invalidBudgets ? (
-						<Tag color="error">Invalid</Tag>
-					) : budgets.length ? (
-						`${budgets.length} ${budgets.length === 1 ? 'budget' : 'budgets'}`
-					) : (
-						'None'
-					)
-				}
-			>
-				{!props.databaseConfigured ? (
-					<StatusBanner state="warn" title="Database required">
-						API key budgets require <code>config.database</code> to be configured.
-					</StatusBanner>
-				) : null}
-				<BudgetEditor
-					budgets={budgets}
-					apiKeyName={keyName(props.initial)}
-					onChange={value => update({ budgets: value })}
-				/>
-				{submitted && invalidBudgets ? (
-					<StatusBanner state="bad" title="Invalid budgets">
-						Budget names must be present and unique, and amounts must be non-negative whole numbers.
-					</StatusBanner>
-				) : null}
-			</CollapsiblePolicySection>
-			<CollapsiblePolicySection
-				icon={<Bot size={17} />}
-				title="Model access"
-				description="Limit which requested model names this key can use."
-				summary={
-					submitted && modelError ? (
-						<Tag color="error">Invalid</Tag>
-					) : modelAccess === 'unrestricted' ? (
-						'Unrestricted'
-					) : modelAccess === 'deny' ? (
-						<Tag color="error">Deny all</Tag>
-					) : (
-						`${allowedModels.length} ${allowedModels.length === 1 ? 'pattern' : 'patterns'}`
-					)
-				}
-			>
-				<FieldGroup
-					label="Access mode"
-					tooltip={props.help.field<VirtualApiKey>('LocalAPIKey', 'allowedModels')}
-					hint={
-						modelAccess === 'unrestricted'
-							? 'This key can request any model.'
-							: modelAccess === 'restricted'
-								? 'Requests may only use models matching the patterns below.'
-								: 'This key cannot request any model.'
-					}
-				>
-					<SegmentedControl
-						ariaLabel="Model access"
-						value={modelAccess}
-						options={[
-							{ value: 'unrestricted', label: 'Unrestricted' },
-							{ value: 'restricted', label: 'Selected models' },
-							{ value: 'deny', label: 'Deny all' }
-						]}
-						onChange={value => update({ modelAccess: value })}
-					/>
-				</FieldGroup>
-				{modelAccess === 'restricted' ? (
-					<ListEditor
-						label="Allowed model patterns"
-						tooltip={props.help.field<VirtualApiKey>('LocalAPIKey', 'allowedModels')}
-						values={allowedModels}
-						onChange={value => update({ allowedModels: value })}
-						placeholder="gpt-5.5 or openai/*"
-						emptyText="No model patterns configured."
-						suggestions={props.modelSuggestions}
-					/>
-				) : null}
-				{submitted && modelError ? (
-					<StatusBanner state="bad" title="Invalid model access">
-						{modelError}
-					</StatusBanner>
-				) : null}
-			</CollapsiblePolicySection>
+			{props.selfService ? null : (
+				<>
+					<CollapsiblePolicySection
+						icon={<CircleDollarSign size={17} />}
+						title="Budgets"
+						description="Cap how much this key can spend or consume, per rolling window or in total."
+						summary={
+							submitted && invalidBudgets ? (
+								<Tag color="error">Invalid</Tag>
+							) : budgets.length ? (
+								`${budgets.length} ${budgets.length === 1 ? 'budget' : 'budgets'}`
+							) : (
+								'None'
+							)
+						}
+					>
+						{!props.databaseConfigured ? (
+							<StatusBanner state="warn" title="Database required">
+								API key budgets require <code>config.database</code> to be configured.
+							</StatusBanner>
+						) : null}
+						<BudgetEditor
+							budgets={budgets}
+							apiKeyName={keyName(props.initial)}
+							onChange={value => update({ budgets: value })}
+						/>
+						{submitted && invalidBudgets ? (
+							<StatusBanner state="bad" title="Invalid budgets">
+								Budget names must be present and unique, and amounts must be non-negative whole
+								numbers.
+							</StatusBanner>
+						) : null}
+					</CollapsiblePolicySection>
+					<CollapsiblePolicySection
+						icon={<Bot size={17} />}
+						title="Model access"
+						description="Limit which requested model names this key can use."
+						summary={
+							submitted && modelError ? (
+								<Tag color="error">Invalid</Tag>
+							) : modelAccess === 'unrestricted' ? (
+								'Unrestricted'
+							) : modelAccess === 'deny' ? (
+								<Tag color="error">Deny all</Tag>
+							) : (
+								`${allowedModels.length} ${allowedModels.length === 1 ? 'pattern' : 'patterns'}`
+							)
+						}
+					>
+						<FieldGroup
+							label="Access mode"
+							tooltip={props.help.field<VirtualApiKey>('LocalAPIKey', 'allowedModels')}
+							hint={
+								modelAccess === 'unrestricted'
+									? 'This key can request any model.'
+									: modelAccess === 'restricted'
+										? 'Requests may only use models matching the patterns below.'
+										: 'This key cannot request any model.'
+							}
+						>
+							<SegmentedControl
+								ariaLabel="Model access"
+								value={modelAccess}
+								options={[
+									{ value: 'unrestricted', label: 'Unrestricted' },
+									{ value: 'restricted', label: 'Selected models' },
+									{ value: 'deny', label: 'Deny all' }
+								]}
+								onChange={value => update({ modelAccess: value })}
+							/>
+						</FieldGroup>
+						{modelAccess === 'restricted' ? (
+							<ListEditor
+								label="Allowed model patterns"
+								tooltip={props.help.field<VirtualApiKey>('LocalAPIKey', 'allowedModels')}
+								values={allowedModels}
+								onChange={value => update({ allowedModels: value })}
+								placeholder="gpt-5.5 or openai/*"
+								emptyText="No model patterns configured."
+								suggestions={props.modelSuggestions}
+							/>
+						) : null}
+						{submitted && modelError ? (
+							<StatusBanner state="bad" title="Invalid model access">
+								{modelError}
+							</StatusBanner>
+						) : null}
+					</CollapsiblePolicySection>
+				</>
+			)}
 			<CollapsiblePolicySection
 				icon={<Tags size={17} />}
 				title="Metadata"
