@@ -1644,6 +1644,17 @@ test('warns that API key budgets require the primary database', async ({ page })
 	await expect(warning).toContainText('API key budgets require config.database to be configured.');
 });
 
+test('shows the owner of each virtual API key', async ({ page }) => {
+	const config = populatedConfig();
+	const policies = (config.llm as Record<string, unknown>).policies as Record<string, unknown>;
+	const keys = (policies.apiKey as { keys: Array<{ metadata: Record<string, unknown> }> }).keys;
+	keys[0].metadata['agentgateway.dev/owner'] = 'alex@example.com';
+	await mockGateway(page, config);
+	await page.goto('/llm/keys');
+
+	await expect(page.getByRole('row', { name: /Test key/ })).toContainText('alex@example.com');
+});
+
 test('self-service users only manage their own keys', async ({ page }) => {
 	await mockGateway(page);
 	await page.route('**/api/runtime', route =>
