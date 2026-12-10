@@ -65,6 +65,7 @@ const fileOwnedPolicyMessage =
 	'This API key policy is file-owned and cannot be modified in hybrid mode.';
 const managedMetadataPrefix = 'agentgateway.dev/';
 const apiKeyIdMetadata = 'agentgateway.dev/id';
+const apiKeyOwnerMetadata = 'agentgateway.dev/owner';
 const keyHashSupported = Boolean(globalThis.crypto?.subtle);
 
 export function KeysPage() {
@@ -337,9 +338,16 @@ export function KeysPage() {
 								render: (_, item) => keyName(item) || <span className="muted">Unnamed key</span>
 							},
 							{
+								title: 'Owner',
+								key: 'owner',
+								width: '12%',
+								render: (_, item) =>
+									String(metadataObject(item.metadata)[apiKeyOwnerMetadata] ?? '')
+							},
+							{
 								title: 'Key',
 								key: 'key',
-								width: '27%',
+								width: '21%',
 								className: 'key-cell',
 								render: (_, item) => <VirtualKeyValue apiKey={item} />
 							},
@@ -352,13 +360,13 @@ export function KeysPage() {
 							{
 								title: 'Metadata',
 								key: 'metadata',
-								width: '13%',
+								width: '10%',
 								render: (_, item) => <MetadataSummary value={item.metadata} />
 							},
 							{
 								title: 'Budgets',
 								key: 'budgets',
-								width: '21%',
+								width: '18%',
 								render: (_, item) => (
 									<BudgetSummary
 										apiKeyName={keyName(item)}
