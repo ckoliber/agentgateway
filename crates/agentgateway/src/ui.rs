@@ -238,6 +238,16 @@ impl AuthorizationContext {
 					};
 				}
 			}
+			let custom = |field: &String| field != "name" && !field.starts_with("agentgateway.dev/");
+			if let Some(metadata) = prepared.value["metadata"].as_object_mut() {
+				metadata.retain(|field, _| !custom(field));
+				let stored = old.and_then(|old| old["metadata"].as_object());
+				for (field, value) in stored.into_iter().flatten() {
+					if custom(field) {
+						metadata.insert(field.clone(), value.clone());
+					}
+				}
+			}
 		}
 		if prepared.kind == ConfigResourceKind::LlmApiKey {
 			let owner = match old {
@@ -1651,20 +1661,30 @@ mod tests {
 			value,
 		};
 
-		let mut created = key(serde_json::json!({"metadata": {"name": "k"}, "allowedModels": ["*"]}));
+		let mut created = key(serde_json::json!({
+			"metadata": {"name": "k", "group": "admin"},
+			"allowedModels": ["*"]
+		}));
 		auth.authorize_write(&mut created, "k", None).unwrap();
 		assert_eq!(created.value["metadata"]["agentgateway.dev/owner"], "alice");
+		assert_eq!(created.value["metadata"].get("group"), None);
 		assert_eq!(
 			created.value["allowedModels"],
 			serde_json::json!(["small/*"])
 		);
 		assert_eq!(created.value["budgets"][0]["limit"]["amount"], 1000);
 
-		let mut updated = key(serde_json::json!({"metadata": {"name": "k2"}, "budgets": []}));
+		created.value["metadata"]["team"] = "core".into();
+		let mut updated = key(serde_json::json!({
+			"metadata": {"name": "k2", "team": "other"},
+			"budgets": []
+		}));
 		auth
 			.authorize_write(&mut updated, "k", Some(&created.value))
 			.unwrap();
 		assert_eq!(updated.value["budgets"], created.value["budgets"]);
+		assert_eq!(updated.value["metadata"]["name"], "k2");
+		assert_eq!(updated.value["metadata"]["team"], "core");
 
 		let other = serde_json::json!({"metadata": {"agentgateway.dev/owner": "bob"}});
 		assert!(!auth.can_read(ConfigResourceKind::LlmApiKey, &other));

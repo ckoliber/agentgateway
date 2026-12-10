@@ -1056,29 +1056,29 @@ function KeyEditor(props: {
 							</StatusBanner>
 						) : null}
 					</CollapsiblePolicySection>
+					<CollapsiblePolicySection
+						icon={<Tags size={17} />}
+						title="Metadata"
+						description="Attach custom metadata to requests authenticated with this key."
+						summary={
+							Object.keys(metadataValues).length
+								? `${Object.keys(metadataValues).length} ${
+										Object.keys(metadataValues).length === 1 ? 'entry' : 'entries'
+									}`
+								: 'None'
+						}
+					>
+						<KeyValueEditor
+							tooltip={props.help.field<VirtualApiKey>('LocalAPIKey', 'metadata')}
+							values={metadataValues}
+							quickKeys={['user', 'group']}
+							keyPlaceholder="owner"
+							valuePlaceholder="platform"
+							onChange={value => update({ metadataValues: value })}
+						/>
+					</CollapsiblePolicySection>
 				</>
 			)}
-			<CollapsiblePolicySection
-				icon={<Tags size={17} />}
-				title="Metadata"
-				description="Attach custom metadata to requests authenticated with this key."
-				summary={
-					Object.keys(metadataValues).length
-						? `${Object.keys(metadataValues).length} ${
-								Object.keys(metadataValues).length === 1 ? 'entry' : 'entries'
-							}`
-						: 'None'
-				}
-			>
-				<KeyValueEditor
-					tooltip={props.help.field<VirtualApiKey>('LocalAPIKey', 'metadata')}
-					values={metadataValues}
-					quickKeys={['user', 'group']}
-					keyPlaceholder="owner"
-					valuePlaceholder="platform"
-					onChange={value => update({ metadataValues: value })}
-				/>
-			</CollapsiblePolicySection>
 		</Drawer>
 	);
 }

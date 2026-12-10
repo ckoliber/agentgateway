@@ -1670,6 +1670,7 @@ test('self-service users only manage their own keys', async ({ page }) => {
 	await page.getByRole('button', { name: 'Edit key' }).click();
 	await expect(page.getByRole('button', { name: /^Budgets/ })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: /^Model access/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /^Metadata/ })).toHaveCount(0);
 });
 
 test('clearing a budget rolling window saves a budget that never resets', async ({ page }) => {
